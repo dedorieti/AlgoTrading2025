@@ -246,7 +246,7 @@ def calc_technical_indicators(data):
     tickers_downl = []
     all_data = {}
 
-    for i in range(columns_data_len-1):
+    for i in range(columns_data_len):
         cols.append(columns_data[i][0])
         tickers_downl.append(columns_data[i][1])
 
@@ -300,8 +300,10 @@ def calc_technical_indicators(data):
         future_price = all_data[ticker]['Close'].shift(-1)
         current_price = all_data[ticker]['Close']
         target = (future_price > current_price).astype(int)
-        target.dropna(inplace=True)
-        # target = target.head(-1)  # drop last row as prediction is unknown
+        # The last row has invalid target because future_price is NaN.
+        # (NaN > val) is False (0), so we must explicitly drop the last row.
+        target = target.iloc[:-1]
+
         all_data[ticker]['Target'] = target
         all_data[ticker]['Target'].rename('Target', inplace=True)
 
@@ -317,28 +319,36 @@ def norm_data(data):
 
     return normalized_data
 
-def train_random_forest(data):
+def train_random_forest(data, print_metrics=False):
     # Preprocess data
     features = data.drop(['Target'], axis=1)
     target = data['Target']
 
-    # Split data using TimeSeriesSplit
-    tscv = TimeSeriesSplit(n_splits=5)
     rf = RandomForestClassifier(n_estimators=100, random_state=42)
 
-    for train_index, test_index in tscv.split(features):
-        X_train, X_test = features.iloc[train_index], features.iloc[test_index]
-        y_train, y_test = target.iloc[train_index], target.iloc[test_index]
+    if print_metrics:
+        # Split data using TimeSeriesSplit
+        tscv = TimeSeriesSplit(n_splits=5)
 
-        # Train the model
-        rf.fit(X_train, y_train)
+        for train_index, test_index in tscv.split(features):
+            X_train, X_test = features.iloc[train_index], features.iloc[test_index]
+            y_train, y_test = target.iloc[train_index], target.iloc[test_index]
 
-        # Predict on the test set
-        predictions = rf.predict(X_test)
+            # Train the model
+            rf.fit(X_train, y_train)
 
-        # Evaluate the model
-        accuracy = accuracy_score(y_test, predictions)
-        roc_auc = roc_auc_score(y_test, rf.predict_proba(X_test)[:, 1])
-        print(f"Fold Accuracy: {accuracy:.2f}, ROC AUC: {roc_auc:.2f}")
+            # Predict on the test set
+            predictions = rf.predict(X_test)
+
+            # Evaluate the model
+            accuracy = accuracy_score(y_test, predictions)
+            try:
+                roc_auc = roc_auc_score(y_test, rf.predict_proba(X_test)[:, 1])
+                print(f"Fold Accuracy: {accuracy:.2f}, ROC AUC: {roc_auc:.2f}")
+            except ValueError:
+                print(f"Fold Accuracy: {accuracy:.2f}, ROC AUC: N/A")
+
+    # Final fit on all data
+    rf.fit(features, target)
 
     return rf

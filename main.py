@@ -22,8 +22,8 @@ pd.concat([bollinger_bands(data['AAPL']['Close'], window=14), data['AAPL']['Clos
 all_signals = pd.DataFrame()
 
 # Define trading signals for multiple indicators
-# RSI
-all_signals['RSI'] = data['AAPL']['RSI'].apply(lambda x: 1 if x > 70 else (-1 if x < 30 else 0))
+# RSI (Buy < 30, Sell > 70)
+all_signals['RSI'] = data['AAPL']['RSI'].apply(lambda x: -1 if x > 70 else (1 if x < 30 else 0))
 
 # Generate signal for the bollinger bands
 # define a function for the signal
@@ -45,7 +45,8 @@ def generate_bb_signal(data):
 
     return df
 
-generate_bb_signal(data)
+bb_signal = generate_bb_signal(data)
+bb_signal.rename(columns={'Bollinger_Bands': 'BB_Signal'}, inplace=True)
 
 # Combine all required features in a data frame
 df = pd.concat([data['AAPL']['Close'],
@@ -54,6 +55,7 @@ df = pd.concat([data['AAPL']['Close'],
                 data['AAPL']['Open'],
                 data['AAPL']['RSI'],
                 data['AAPL']['Bollinger_Bands'],
+                bb_signal,
                 data['AAPL']['MACD'],
                 data['AAPL']['Stochastic_Oscillator'],
                 data['AAPL']['Target']
@@ -76,7 +78,7 @@ for n in range(n, 0, -1):
     df_back.drop(df_back.tail(n).index, inplace = True)
 
     # train the model
-    model = train_random_forest(data=df_back)
+    model = train_random_forest(data=df_back, print_metrics=False)
 
     # make prediction
     X_new = df_back.drop(['Target'], axis=1).tail(1)
@@ -86,6 +88,7 @@ for n in range(n, 0, -1):
     probabilities = model.predict_proba(X_new)[:, 1]  # Probability of class '1'
 
     # append
-    row = [predictions[0], probabilities[0], df['Target'].tail(n).values[0]]
+    actual_target = df_back['Target'].iloc[-1]
+    row = [predictions[0], probabilities[0], actual_target]
     backtest.loc[len(backtest)] = row
 
